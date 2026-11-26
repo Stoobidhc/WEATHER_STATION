@@ -351,7 +351,7 @@
         <span class='card-label'>Pressure</span>
         <span class='card-icon'>⏲️</span>
       </div>
-      <div class='card-val' id='val-press'>1013.2 mbar</div>
+      <div class='card-val' id='val-press'>-- mbar</div>
     </div>
 
     <div class='card' id='card-aqi'>
@@ -472,6 +472,7 @@
   let audioCtx = null;
   let isDraggingSlider = false;
   let isLiveMode = true;
+  let hasReceivedLiveReadings = false;
   let activeTab = 'th';
 
   const historyData = {
@@ -528,7 +529,12 @@
       resetBtn.style.display = 'none';
       title.textContent = 'Live Arduino Stream: ON';
       title.style.color = '#16a34a';
-      desc.textContent = 'Fetching live readings from ThingSpeak...';
+      desc.textContent = hasReceivedLiveReadings
+        ? 'Fetching live readings from ThingSpeak...'
+        : 'Waiting for live sensor readings before showing pressure...';
+      if (!hasReceivedLiveReadings) {
+        document.getElementById('val-press').textContent = '-- mbar';
+      }
       fetchLiveThingSpeak(false);
     } else {
       drawer.classList.add('open');
@@ -536,7 +542,7 @@
       title.textContent = 'Live Arduino Stream: OFF (Manual Control)';
       title.style.color = '#d97706';
       desc.textContent = 'Adjust sliders below to test custom weather conditions';
-      updateUI(getSliderData(), false, false);
+      updateUI(getSliderData(), false, false, true);
     }
   }
 
@@ -571,8 +577,9 @@
     const desc = document.getElementById('modeDesc');
 
     if (CHANNEL_ID === "YOUR_CHANNEL_ID" || !CHANNEL_ID.trim()) {
+      hasReceivedLiveReadings = false;
+      document.getElementById('val-press').textContent = '-- mbar';
       desc.textContent = '⚠️ Paste your ThingSpeak Channel ID in index.html to stream live Arduino data.';
-      updateUI({ temperature: 22.0, humidity: 52.0, pressure: GROUND_DEFAULT_PRESSURE, aqi: 38, rainfall: 0 }, false, false);
       return;
     }
 
@@ -583,11 +590,14 @@
       const feeds = json.feeds || [];
 
       if (feeds.length === 0) {
+        hasReceivedLiveReadings = false;
+        document.getElementById('val-press').textContent = '-- mbar';
         desc.textContent = 'Connected to ThingSpeak — waiting for first Arduino upload...';
         return;
       }
 
-      // Sync chart history with the latest 15 cloud readings
+      hasReceivedLiveReadings = true;
+
       historyData.labels = [];
       historyData.temp = [];
       historyData.hum = [];
@@ -615,7 +625,7 @@
       const lastUpdated = new Date(latest.created_at).toLocaleTimeString();
       desc.textContent = `Connected to Arduino • Last reading at ${lastUpdated} (turn OFF for manual sliders)`;
 
-      updateUI(liveData, false, allowBeep);
+      updateUI(liveData, false, allowBeep, true);
       renderChart();
     } catch (err) {
       desc.textContent = '⚠️ Unable to reach ThingSpeak (ensure channel Sharing is set to Public).';
@@ -632,7 +642,7 @@
     return ((r * 299 + g * 587 + b * 114) / 1000) > 148 ? '#0f172a' : '#ffffff';
   }
 
-  function applyCardColors(data) {
+  function applyCardColors(data, showPressure) {
     // 1. Temperature: Blue to Orange gradient
     const tNorm = Math.max(0, Math.min(1, data.temperature / 40));
     const tempStart = lerpRGB([29, 78, 216], [251, 146, 60], tNorm);
@@ -649,13 +659,18 @@
     humCard.style.background = `linear-gradient(135deg, rgb(${humStart}), rgb(${humEnd}))`;
     humCard.style.color = getContrastColor(humStart, humEnd);
 
-    // 3. Pressure: Indigo (950 mbar) to Teal (1050 mbar)
-    const pNorm = Math.max(0, Math.min(1, (data.pressure - 950) / 100));
-    const pressStart = lerpRGB([79, 70, 229], [20, 184, 166], pNorm);
-    const pressEnd   = lerpRGB([67, 56, 202], [13, 148, 136], pNorm);
+    // 3. Pressure: Blank card until readings arrive in live mode
     const pressCard = document.getElementById('card-press');
-    pressCard.style.background = `linear-gradient(135deg, rgb(${pressStart}), rgb(${pressEnd}))`;
-    pressCard.style.color = getContrastColor(pressStart, pressEnd);
+    if (showPressure) {
+      const pNorm = Math.max(0, Math.min(1, (data.pressure - 950) / 100));
+      const pressStart = lerpRGB([79, 70, 229], [20, 184, 166], pNorm);
+      const pressEnd   = lerpRGB([67, 56, 202], [13, 148, 136], pNorm);
+      pressCard.style.background = `linear-gradient(135deg, rgb(${pressStart}), rgb(${pressEnd}))`;
+      pressCard.style.color = getContrastColor(pressStart, pressEnd);
+    } else {
+      pressCard.style.background = 'var(--card)';
+      pressCard.style.color = 'var(--text)';
+    }
 
     // 4. AQI: Green -> Yellow -> Red
     const aNorm = Math.max(0, Math.min(1, data.aqi / 300));
@@ -787,7 +802,7 @@
 
   function handleSliderInput() {
     if (isLiveMode) return;
-    updateUI(getSliderData(), false, false);
+    updateUI(getSliderData(), false, false, true);
   }
 
   // Tabbed Chart Setup
@@ -864,14 +879,14 @@
     telemetryChart.update();
   }
 
-  function updateUI(data, pushToGraph = true, allowBeep = true) {
+  function updateUI(data, pushToGraph = true, allowBeep = true, showPressure = true) {
     document.getElementById('val-temp').textContent = data.temperature.toFixed(1) + ' °C';
     document.getElementById('val-hum').textContent = data.humidity.toFixed(1) + ' %';
-    document.getElementById('val-press').textContent = data.pressure.toFixed(1) + ' mbar';
+    document.getElementById('val-press').textContent = showPressure ? data.pressure.toFixed(1) + ' mbar' : '-- mbar';
     document.getElementById('val-aqi').textContent = data.aqi + ' AQI';
     document.getElementById('val-rain').textContent = data.rainfall ? 'Yes' : 'No';
 
-    applyCardColors(data);
+    applyCardColors(data, showPressure);
     evaluateFlightSafety(data);
 
     // Beep only when Temp < 5°C or Humidity > 90% (silent while dragging sliders)
