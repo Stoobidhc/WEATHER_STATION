@@ -584,7 +584,7 @@
     }
 
     try {
-      const response = await fetch(`https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=50`);
+      const response = await fetch(`https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?results=30`);
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const json = await response.json();
       const feeds = json.feeds || [];
@@ -917,7 +917,7 @@
       historyData.press.push(data.pressure);
       historyData.aqi.push(data.aqi);
 
-      if (historyData.labels.length > 50) {
+      if (historyData.labels.length > 30) {
         historyData.labels.shift();
         historyData.temp.shift();
         historyData.hum.shift();
